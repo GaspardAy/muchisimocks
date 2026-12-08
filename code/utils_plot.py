@@ -52,8 +52,8 @@ param_label_dict = {'omega_cold': r'$\Omega_\mathrm{cold}$',
 color_dict_methods = {'mn': 'blue', 'sbi': 'green', 'emcee': 'purple', 'dynesty': 'red'}
 label_dict_methods = {'mn': 'Moment Network', 'sbi': 'SBI', 'emcee': 'MCMC (emcee)', 'dynesty': 'MCMC (dynesty)', 'fisher': 'Fisher'}
 labels_pnn = ['$1 1$', '$1 \\delta$', '$1 \\delta^2$', '$1 s^2$', '$ 1 \\nabla^2\\delta$', '$\\delta \\delta$', '$\\delta \\delta^2$', '$\\delta s^2$', '$\\delta \\nabla^2\\delta$', '$\\delta^2 \\delta^2$', '$\\delta^2 s^2$', '$\\delta^2 \\nabla^2\\delta$', '$s^2 s^2$', '$s^2 \\nabla^2\\delta$', '$\\nabla^2\\delta \\nabla^2\\delta$']
-labels_statistics = {'pk': '$P_\\mathrm{gg}(k)$', 'bispec': '$B(k_1,k_2,k_3)$', 'pgm': '$P_\\mathrm{gm}(k)$'}
-color_dict_statistics = {('pk',): '#54afd6', ('bispec',): '#e14e4e', ('pgm',): '#d18b13', ('pk', 'bispec'): '#b0198f', ('pk', 'pgm'): '#327a3c', ('pk', 'bispec', 'pgm'): '#5e2e1f'}
+labels_statistics = {'pk': '$P_\\mathrm{gg}(k)$', 'pkl2': '$P_\\mathrm{gg}(k)^2$', 'pkl4': '$P_\\mathrm{gg}(k)^4$', 'bispec': '$B(k_1,k_2,k_3)$', 'pgm': '$P_\\mathrm{gm}(k)$'}
+color_dict_statistics = {('pk',): '#54afd6', ('pkl2',): "#155b79", ('pkl4',): "#062e79", ('bispec',): '#e14e4e', ('pgm',): '#d18b13', ('pk', 'bispec'): '#b0198f', ('pk', 'pgm'): '#327a3c', ('pk', 'bispec', 'pgm'): '#5e2e1f'}
 labels_biasparams = {
     '_biaszen_p4_n10000': r'1x $\{b\}$ per cosmo',
     '_biaszen_p4_n50000': r'5x $\{b\}$ per cosmo',
@@ -118,8 +118,9 @@ def get_param_names_key():
         - `param_names_key_rp`: reparameterized names (sigma8*bias combinations)
     """
     param_names_key = ["omega_cold", "sigma8_cold", "b1"]
+    param_names_key_fog = ["omega_cold", "sigma8_cold", "b1", "f_sat", "lambda_fog"]
     param_names_key_rp = ["omega_cold", "sigma8_cold", "sigma8_cold_x_b1"]
-    return param_names_key, param_names_key_rp
+    return param_names_key, param_names_key_fog, param_names_key_rp
 
 
 def get_param_names_key_plot():

@@ -50,6 +50,8 @@ class Scaler:
             raise ValueError(f"Function {self.func} not implemented/recognized")
 
     def _scale_log_minmax(self, x):
+        # Handle the case where x contains zeros
+        x = np.where(x == 0, np.nan, x)
         log_x = np.log10(x)
         log_x_norm = (log_x - np.log10(self.x_train_min)) / (np.log10(self.x_train_max) - np.log10(self.x_train_min))
         return log_x_norm

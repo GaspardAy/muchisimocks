@@ -16,6 +16,7 @@ import utils_inference
 PARAM_NAMES_ORDERED = {
     "cosmo": ['omega_cold', 'sigma8_cold', 'hubble', 'omega_baryon', 'ns', 'neutrino_mass', 'w0', 'wa'],
     "bias": utils_model.biasparam_names_ordered,
+    "fog": ['f_sat', 'lambda_fog'],
     # Noise amplitude parameter sets (two “options”, treated like distinct parameter sets)
     "Anoisegaussian": ["An_gaussian"],
     "Anoisemult": utils_model.noiseparam_names_ordered,
@@ -40,6 +41,10 @@ BOUNDS = {
         'b2'  :  [-2.0, 2.0],
         'bs2' :  [-2.0, 2.0],
         'bl'  :  [-10.0, 10.0],
+    },
+    "fog": {
+        'f_sat' : [0.0, 1.0],
+        'lambda_fog' : [0.1, 0.5],
     },
     "Anoisegaussian": {
         "An_gaussian": [0.0, 2.0],
@@ -82,13 +87,19 @@ def get_param_set_key(bounds_type: str, anoise_option: str | None = None) -> str
 
 def get_bounds(bounds_type: str, anoise_option: str | None = None) -> dict:
     """Return bounds_dict for a given bounds_type (and Anoise option where needed)."""
-    if bounds_type in ("cosmo", "bias"):
+    if bounds_type in ("cosmo", "bias", "fog"):
         return BOUNDS[bounds_type]
     if bounds_type == "Anoise":
         return BOUNDS[get_param_set_key("Anoise", anoise_option)]
     if bounds_type == "biasnoise":
         # Concatenate bias + Anoise bounds
         b = BOUNDS["bias"].copy()
+        b.update(BOUNDS[get_param_set_key("Anoise", anoise_option)])
+        return b
+    if bounds_type == "biasfognoise":
+        # Concatenate bias + fog + Anoise bounds
+        b = BOUNDS["bias"].copy()
+        b.update(BOUNDS["fog"])
         b.update(BOUNDS[get_param_set_key("Anoise", anoise_option)])
         return b
     raise ValueError('bounds_type must be "cosmo", "bias", "Anoise", or "biasnoise"')
@@ -102,6 +113,8 @@ def get_param_names_ordered(bounds_type: str, anoise_option: str | None = None) 
         return list(PARAM_NAMES_ORDERED[get_param_set_key("Anoise", anoise_option)])
     if bounds_type == "biasnoise":
         return list(PARAM_NAMES_ORDERED["bias"]) + list(PARAM_NAMES_ORDERED[get_param_set_key("Anoise", anoise_option)])
+    if bounds_type == "biasfognoise":
+        return list(PARAM_NAMES_ORDERED["bias"]) + list(PARAM_NAMES_ORDERED["fog"]) + list(PARAM_NAMES_ORDERED[get_param_set_key("Anoise", anoise_option)])
     raise ValueError('bounds_type must be "cosmo", "bias", "Anoise", or "biasnoise"')
 
 
@@ -152,7 +165,7 @@ PARAM_SETS_LH = {
         seed=42,
     ),
     # Test cosmology LH over "coverage" bounds
-    "cosmo_coverage_p5_n10000": dict(
+    "cosmo_coverage_p5_n1000": dict(
         bounds_type="cosmo",
         n_params_vary=5,
         n_samples=1_000,
@@ -206,6 +219,16 @@ PARAM_SETS_LH = {
         fiducial_dict=None,
         seed=54,
     ),
+    # Bias+fog+noisecoverage test set
+    "biasfognoisecoverage_p11_n1000": dict(
+        bounds_type="biasfognoise",
+        anoise_option="Anmult",
+        n_params_vary=11,
+        n_samples=1000,
+        tag_bounds="_biasfognoisecoverage",
+        fiducial_dict=None,
+        seed=154,
+    ),
     # Bias + second-order noise (m2p3) coverage test set: 4 bias + 3 noise = 7 params
     "biasnoisem2coverage_p7_n1000": dict(
         bounds_type="biasnoise",
@@ -257,6 +280,16 @@ PARAM_SETS_LH = {
         seed=55,
         _authored=True,
         source="notebooks/2026-06-03_shame_noise_params.ipynb",
+        fiducial_dict={
+            'b1': 0.47410742,
+            'b2': 0.12701492,
+            'bs2': -0.33881766,
+            'bl': -0.82443643,
+            'An_homog': 2.346482608623328,
+            'An_b1': -1.3433619456637138,
+            'An_b2': -0.226130277108882,
+            'An_bs2': 0.5266325796844749,
+            'An_bl': 1.6813773681515105}
     ),
 }
 
@@ -293,6 +326,17 @@ PARAM_SETS_NESTED = {
         fiducial_dict=None,
         seed=65,
     ),
+    # Bias+fog+noise nested LH (bias + FoG params + Anmult), 11 total parameters
+    "biasfognoisenest_p11_n320000": dict(
+        bounds_type="biasfognoise",
+        anoise_option="Anmult",
+        n_cosmo=10_000,
+        n_factors=utils_model.n_factor_arr,  # [1,2,4,8,16,32]
+        n_params_vary=11,
+        tag_bounds="_biasfognoisenest",
+        fiducial_dict=None,
+        seed=66,
+    ),
 }
 
 # Named parameter sets for Fisher grids.
@@ -326,10 +370,12 @@ def main():
     # Example for regular LH
     #param_set_name = "biasnoisecoverage_p9_n1000"
     #param_set_name = "bias_shame_noise_p5_n1000"
+    param_set_name = "biasfognoisecoverage_p11_n1000"
+    #param_set_name = "bias_shame_noisebest_p0_n1"
     #param_set_name = "bias_shame_noisem2_p3_n1000"
-    # param_set_name = "biasnoisem2coverage_p7_n1000"
-    # param_set_cfg = PARAM_SETS_LH[param_set_name]
-    # generate_params_LH(**param_set_run_kwargs(param_set_cfg))
+    #param_set_name = "cosmo_coverage_p5_n1000"
+    param_set_cfg = PARAM_SETS_LH[param_set_name]
+    generate_params_LH(**param_set_run_kwargs(param_set_cfg))
 
     # Example for nested LH:
     # nested_name = "biasnest_p4_n320000"
@@ -341,15 +387,25 @@ def main():
     # fisher_cfg = PARAM_SETS_FISHER[fisher_name]
     # generate_params_fisher(**fisher_cfg)
 
-    # Bias+noise nested LH (bias + Anmult), 9 total parameters
+    #Bias+noise nested LH (bias + Anmult), 9 total parameters
     # biasnoisenest_name = "biasnoisenest_p9_n320000"
     # biasnoisenest_cfg = PARAM_SETS_NESTED[biasnoisenest_name]
     # generate_params_nested_LH(**biasnoisenest_cfg)
 
+    #Bias+fog+noise nested LH (bias + FoG params + Anmult), 11 total parameters
+    #biasfognoisenest_name = "biasfognoisenest_p11_n320000"
+    #biasfognoisenest_cfg = PARAM_SETS_NESTED[biasfognoisenest_name]
+    #generate_params_nested_LH(**biasfognoisenest_cfg)
+
     # Bias + m2p3 noise nested LH, 7 total parameters
-    biasnoisenestm2_name = "biasnoisem2nest_p7_n320000"
-    biasnoisenestm2_cfg = PARAM_SETS_NESTED[biasnoisenestm2_name]
-    generate_params_nested_LH(**biasnoisenestm2_cfg)
+    #biasnoisenestm2_name = "biasnoisem2nest_p7_n320000"
+    #biasnoisenestm2_cfg = PARAM_SETS_NESTED[biasnoisenestm2_name]
+    #generate_params_nested_LH(**biasnoisenestm2_cfg)
+
+    #1st test
+    #param_set_name = "cosmo_p5_n10000"
+    #param_set_cfg = PARAM_SETS_LH[param_set_name]
+    #generate_params_LH(**param_set_cfg)
 
 
 def generate_params_LH(

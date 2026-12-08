@@ -17,7 +17,7 @@ This script computes statistics (e.g., PNN or bispectrum) for mock data.
 
 Some example commands:
 python compute_statistics.py --statistic bispec --idx_mock_start 0 --idx_mock_end 1 --tag_params _quijote_p0_n1000 --tag_biasparams _b1000_p0_n1
-
+python compute_statistics.py --statistic pk --idx_mock_start 0 --idx_mock_end 1 --tag_params _p5_n10000 --tag_biasparams _biasnoisenest_p9_n320000 --tag_noise _noise_unit_p5_n10000
 """
 
 
@@ -36,23 +36,31 @@ def parse_args():
                         help='Tag for bias parameter set')
     parser.add_argument('--tag_noise', type=str, default=None,
                         help='Tag for noise fields')
+    parser.add_argument('--zspace', action='store_true', 
+                        help='Use z-space fields (default: real-space fields)')
+    parser.add_argument('--save_fields', action='store_true', 
+                        help='Save the tracer fields (default: False)')
     parser.add_argument('--idx_mock_start', type=int,
                         help='Index of the LH realization to start')
     parser.add_argument('--idx_mock_end', type=int,
                         help='Index of the LH realization to end')
-    parser.add_argument('--n_threads', type=int, default=1,
+    parser.add_argument('--n_threads', type=int, default=4,
                         help='Number of threads for calculation')
     parser.add_argument('--overwrite', action='store_true', default=False,
                         help='Overwrite existing files')
+    parser.add_argument('--force_noiseless', action='store_true', default=False,
+                        help='Force noiseless computation (for testing)')
     args = parser.parse_args()
 
     statistic = args.statistic
     tag_params = args.tag_params
     tag_biasparams = args.tag_biasparams
     tag_noise = args.tag_noise
+    zspace = args.zspace
     n_threads = args.n_threads
     overwrite = args.overwrite
-
+    force_noiseless = args.force_noiseless
+    save_fields = args.save_fields
     stats_supported = ['pnn', 'pk', 'pklin', 'bispec', 'pgm']
     assert statistic in stats_supported, f"statistic {statistic} not recognized, should be one of {stats_supported}"
     if statistic == 'pnn':
@@ -72,8 +80,10 @@ def parse_args():
         run(statistic, idx_mock,
             tag_params=tag_params, tag_biasparams=tag_biasparams,
             tag_noise=tag_noise,
+            zspace=zspace,
+            force_noiseless=force_noiseless,
             n_threads=n_threads, overwrite=overwrite, 
-            base_bispec=base)
+            base_bispec=base, save_fields=save_fields)
         # try:
         #     run(statistic, idx_mock,
         #     tag_params=tag_params, tag_biasparams=tag_biasparams,
@@ -148,6 +158,7 @@ def setup_bispec(box_size, n_grid, n_threads):
     """Build PolyBin3D bispectrum estimator (FFTW backend). Used by bispec statistic and downstream code."""
     import PolyBin3D as pb
     start = time.time()
+    print('n_grid:', n_grid, flush=True)
     base = pb.PolyBin3D([box_size, box_size, box_size], n_grid, 
                     #boxcenter=[0,0,0], # center of the simulation volume
                     #pixel_window='interlaced-tsc', # pixel window function
@@ -161,8 +172,9 @@ def setup_bispec(box_size, n_grid, n_threads):
     
     
 def run(statistic, idx_mock,
+        zspace=False,
         tag_params=None, tag_biasparams=None, tag_noise=None,
-        base_bispec=None, n_threads=1, overwrite=False):
+        force_noiseless=False, base_bispec=None, n_threads=1, overwrite=False, save_fields=None):
     """Compute one statistic (pnn, pk, pklin, bispec, pgm) for a single idx_mock and save to disk."""
     print(f"Starting muchisimocks {statistic} computation for idx_mock={idx_mock}", flush=True)
 
@@ -218,8 +230,15 @@ def run(statistic, idx_mock,
             subdir_prefix = 'LH'
         # this would only not be true in the case of noise-only computation
         dir_mocks = paths.mocks_lib_dir(tag_params)
-        fn_fields = f'{dir_mocks}/{subdir_prefix}{idx_mock}/bias_fields_eul_deconvolved_{idx_mock}.npy'
-        
+        if zspace:
+            print("Using z-space fields for computation")
+            if tag_biasparams is not None and 'fog' not in tag_biasparams:
+                print("Warning: Using z-space fields but not including FoG")
+            fn_fields = f'{dir_mocks}/{subdir_prefix}{idx_mock}/bias_fields_eul_zspace_deconvolved_{idx_mock}.npy'
+        else:
+            print("Using real-space fields for computation")
+            fn_fields = f'{dir_mocks}/{subdir_prefix}{idx_mock}/bias_fields_eul_deconvolved_{idx_mock}.npy'
+
         # get cosmology (need for all but bispec, just get here)
         param_dict = param_dict_fixed.copy()
         if params_df is not None:
@@ -301,10 +320,15 @@ def run(statistic, idx_mock,
             elif statistic == 'pk':
                 start = time.time()
 
-                tracer_field = make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, biasparams_df,
+                tracer_field = make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, zspace, biasparams_df,
                                         biasparams_dict_fixed,
-                                        n_grid_orig)
-                compute_pk(tracer_field, cosmo, box_size,
+                                        n_grid_orig, force_noiseless=force_noiseless)
+                if i==16 and save_fields is not None:
+                    compute_pk(tracer_field, cosmo, box_size,
+                                        n_threads=n_threads, fn_stat=fn_statistic, save_fields=save_fields)
+                    print(f"Saved tracer field for idx_mock={idx_mock} ({fn_statistic})", flush=True)
+                else:
+                    compute_pk(tracer_field, cosmo, box_size,
                                         n_threads=n_threads, fn_stat=fn_statistic)
                 end = time.time()
                 print(f"Computed {statistic} for idx_mock={idx_mock} ({fn_statistic}) in time {end-start:.2f} s", flush=True)
@@ -321,7 +345,7 @@ def run(statistic, idx_mock,
             elif statistic == 'pgm':
                 start = time.time()
 
-                tracer_field = make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, biasparams_df,
+                tracer_field = make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, zspace, biasparams_df,
                                         biasparams_dict_fixed,
                                         n_grid_orig)
                 bias_terms_eul = get_bias_fields(fn_fields)
@@ -339,7 +363,7 @@ def run(statistic, idx_mock,
                 start = time.time()
 
                 assert base_bispec is not None, "base_bispec must be provided for bispectrum computation"
-                tracer_field = make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, biasparams_df,
+                tracer_field = make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, zspace, biasparams_df,
                                         biasparams_dict_fixed,
                                         n_grid_orig)
                 compute_bispectrum(base_bispec, tracer_field, fn_stat=fn_statistic)
@@ -371,8 +395,8 @@ def get_bias_fields(fn_fields):
     return bias_terms_eul
 
 
-def make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, biasparams_df, biasparams_dict_fixed,
-                      n_grid_orig):
+def make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, zspace, biasparams_df, biasparams_dict_fixed,
+                      n_grid_orig, force_noiseless=False):
     
     print("make_tracer_field")
     print(fn_fields)
@@ -386,9 +410,13 @@ def make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, biasparams_df, 
                            f"This suggests a mismatch in the logic for determining noise indices.")
         
         # get noise field
-        fn_noise = str(paths.noise_fields_dir(tag_noise) / f'noise_field_n{idx_noise}.npy')
+        if zspace:
+            fn_noise = str(paths.noise_fields_zspace_dir(tag_noise) / f'noise_field_n{idx_noise}.npy')
+        else:
+            fn_noise = str(paths.noise_fields_dir(tag_noise) / f'noise_field_n{idx_noise}.npy')
         if not os.path.exists(fn_noise):
             raise ValueError(f"Noise field {fn_noise} does not exist!")
+        print(f"Loading noise field from {fn_noise}")
         noise_field = np.load(fn_noise)
 
         # Noise amplitude is now sourced from tag_biasparams.
@@ -419,6 +447,11 @@ def make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, biasparams_df, 
         noise_field = None
         A_noise = None
         noise_model = 'multiplicative'
+    if force_noiseless:
+        print("Forcing noiseless computation (ignoring noise fields and amplitudes)")
+        noise_field = None
+        A_noise = None
+        noise_model = 'multiplicative'
 
     if fn_fields is not None:
         # load eulerian bias fields
@@ -427,7 +460,10 @@ def make_tracer_field(fn_fields, idx_bias, idx_noise, tag_noise, biasparams_df, 
         biasparam_dict = biasparams_dict_fixed.copy()
         if biasparams_df is not None:
             biasparam_dict.update(biasparams_df.loc[idx_bias].to_dict())
-        bias_vector = [biasparam_dict[name] for name in utils_model.biasparam_names_ordered]
+        if 'f_sat' in biasparam_dict:
+            bias_vector = [biasparam_dict[name] for name in utils_model.biasparam_names_ordered_fog]
+        else:
+            bias_vector = [biasparam_dict[name] for name in utils_model.biasparam_names_ordered]
         # make tracer field
         tracer_field = utils_model.get_tracer_field(bias_terms_eul, bias_vector, n_grid_orig,
                                                 noise_field=noise_field, A_noise=A_noise, noise_model=noise_model)
@@ -481,7 +517,7 @@ def compute_pnn_from_bias_fields(bias_terms_eul, cosmo, box_size, n_grid_orig,
         "pmulti_interp": "polyfit",
         "nthreads": n_threads,
         "compute_correlation": False, #default: True
-        "compute_power2d": False, #default: True
+        "compute_power2d": True, #default: True
         "folds": 1,
         "totalmass1": None,
         "totalmass2": None,
@@ -552,18 +588,17 @@ def compute_pk(tracer_field, cosmo, box_size,
                log_binning=True,
                normalise_grid=False, deconvolve_grid=False,
                interlacing=False, deposit_method='cic',
-               correct_grid=False,
+               correct_grid=False, save_fields=False,
                n_threads=8, fn_stat=None):
     
     # NOTE by default assumes tracer field is already normalized!
-
+    if save_fields:
+        fn_field_save = '/dipc/aymerichg/muchisimocks/data/tracer_field_zspace.npy'
+        np.save(fn_field_save, tracer_field)
+        print(f"Saved tracer field to {fn_field_save}", flush=True)
     # n_grid has to match the tracer field size for this compuation!
     n_grid = tracer_field.shape[-1]
     print("Computing pk, using n_grid = ", n_grid, flush=True)
-
-    # need to do this to get bacco to do what we want, because of a bug in bacco bin computation
-    # see notebooks/2026-02-25_pk_checks.ipynb for more details
-    n_bins_pass = n_bins+1
 
     # defaults from bacco.statistics.compute_crossspectrum_twogrids
     # unless passed or otherwise denoted
@@ -584,53 +619,34 @@ def compute_pk(tracer_field, cosmo, box_size,
         "pk_lt": None,
         "kmin": k_min,
         "kmax": k_max,
-        "nbins": n_bins_pass,
+        "nbins": n_bins, #n_bins_pass,
         "correct_grid": correct_grid,
-        "zspace": False,
+        "zspace": True,
         "cosmology": cosmo,
         "pmulti_interp": "polyfit",
         "nthreads": n_threads,
         "compute_correlation": False, #default: True
-        "compute_power2d": False, #default: True
+        "compute_power2d": True, #default: True
         "folds": 1,
         "totalmass1": None,
         "totalmass2": None,
         "jack_error": False,
         "n_jack": None
     }
-
-    pknbody_dict = {
-        'ngrid': n_grid,
-        'min_k': k_min,
-        'log_binning': log_binning,
-        'log_binning_kmax': k_max,
-        'log_binning_nbins': n_bins_pass,
-        'interlacing': interlacing,
-        'depmethod': deposit_method,
-        'correct_grid': correct_grid,
-        'folds': 1 #default
-    }
     bacco.configuration.update({'number_of_threads': n_threads})
-    bacco.configuration.update({'pknbody': pknbody_dict})
-    bacco.configuration.update({'pk' : {'maxk' : k_max}})
-    bacco.configuration.update({'scaling' : {'disp_ngrid' : n_grid}})
 
-    pk_obj = bacco.statistics.compute_crossspectrum_twogrids(
+    pk_obj_full = bacco.statistics.compute_crossspectrum_twogrids(
                         grid1=tracer_field,
                         grid2=tracer_field,
                         **args_power_grid)
-    
-    # remove the last bin of all the arrays in the pk_obj, because of the dummy bin issue in bacco
-    pk_obj_corr = pk_obj.copy()
-    for key in pk_obj:
-        if (type(pk_obj[key])==np.ndarray or type(pk_obj[key])==list) and len(pk_obj[key])==len(pk_obj['k']):
-            pk_obj_corr[key] = pk_obj[key][:-1]
 
+    pk_obj = {key: pk_obj_full[key] for key in ['k', 'pk', 'pk_l1', 'pk_l2', 'pk_l4', 'pk_gaussian_error']}
+    
     if fn_stat is not None:
         Path.absolute(Path(fn_stat).parent).mkdir(parents=True, exist_ok=True)
-        np.save(fn_stat, pk_obj_corr)
+        np.save(fn_stat, pk_obj)
         
-    return pk_obj_corr
+    return pk_obj
 
 
 def compute_pk_linear(seed, cosmo, box_size, n_grid_orig,
@@ -666,7 +682,7 @@ def compute_pgm(tracer_field, matter_density_field, cosmo, box_size,
 
     # need to do this to get bacco to do what we want, because of a bug in bacco bin computation
     # see notebooks/2026-02-25_pk_checks.ipynb for more details
-    n_bins_pass = n_bins+1
+    #n_bins_pass = n_bins+1
 
     # defaults from bacco.statistics.compute_crossspectrum_twogrids
     # unless passed or otherwise denoted
@@ -687,14 +703,14 @@ def compute_pgm(tracer_field, matter_density_field, cosmo, box_size,
         "pk_lt": None,
         "kmin": k_min,
         "kmax": k_max,
-        "nbins": n_bins_pass,
+        "nbins": n_bins,
         "correct_grid": correct_grid,
         "zspace": False,
         "cosmology": cosmo,
         "pmulti_interp": "polyfit",
         "nthreads": n_threads,
         "compute_correlation": False, #default: True
-        "compute_power2d": False, #default: True
+        "compute_power2d": True, #default: True
         "folds": 1,
         "totalmass1": None,
         "totalmass2": None,
@@ -702,45 +718,26 @@ def compute_pgm(tracer_field, matter_density_field, cosmo, box_size,
         "n_jack": None
     }
 
-    pknbody_dict = {
-        'ngrid': n_grid,
-        'min_k': k_min,
-        'log_binning': log_binning,
-        'log_binning_kmax': k_max,
-        'log_binning_nbins': n_bins_pass,
-        'interlacing': interlacing,
-        'depmethod': deposit_method,
-        'correct_grid': correct_grid,
-        'folds': 1 #default
-    }
     bacco.configuration.update({'number_of_threads': n_threads})
-    bacco.configuration.update({'pknbody': pknbody_dict})
-    bacco.configuration.update({'pk' : {'maxk' : k_max}})
-    bacco.configuration.update({'scaling' : {'disp_ngrid' : n_grid}})
 
-    pgm_obj = bacco.statistics.compute_crossspectrum_twogrids(
+    pgm_obj_full = bacco.statistics.compute_crossspectrum_twogrids(
                         grid1=tracer_field,
                         grid2=matter_density_field,
                         **args_power_grid)
-    
-    # remove the last bin of all the arrays in the pgm_obj, because of the dummy bin issue in bacco
-    pgm_obj_corr = pgm_obj.copy()
-    for key in pgm_obj:
-        if (type(pgm_obj[key])==np.ndarray or type(pgm_obj[key])==list) and len(pgm_obj[key])==len(pgm_obj['k']):
-            pgm_obj_corr[key] = pgm_obj[key][:-1]
+    pgm_obj = {key: pgm_obj_full[key] for key in ['k', 'pk', 'pk_l1', 'pk_l2', 'pk_l4', 'pk_gaussian_error']}
 
     if fn_stat is not None:
         Path.absolute(Path(fn_stat).parent).mkdir(parents=True, exist_ok=True)
-        np.save(fn_stat, pgm_obj_corr)
+        np.save(fn_stat, pgm_obj)
         
-    return pgm_obj_corr
+    return pgm_obj
 
 
 def compute_bispectrum(base, tracer_field, k_min=0.01, k_max=0.4, n_bins=12, fn_stat=None):
 
     k_edges = np.linspace(k_min, k_max, n_bins+1)
     k_edges_squeeze = k_edges.copy()
-    lmax = 1
+    lmax = 2 #was 1
     
     # Load the bispectrum class
     import PolyBin3D as pb

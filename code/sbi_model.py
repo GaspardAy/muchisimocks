@@ -23,6 +23,11 @@ import scaler_custom as scl
 import utils_inference
 
 
+#Some debug prints to check if GPU is available and which device is being used
+print(torch.cuda.is_available())
+print(torch.cuda.get_device_name(torch.cuda.current_device()))
+
+
 # Must match sweep_config['parameters'] and agent wandb.config.update in run().
 _WANDB_SWEEP_PARAMETER_KEYS = (
     "learning_rate",
@@ -473,7 +478,7 @@ class SBIModel():
                     'goal': 'minimize'
                 },
                 'parameters': {
-                    'learning_rate': {'values': [1e-2, 3e-3, 1e-3, 3e-4, 1e-4, 3e-5, 1e-5]},
+                    'learning_rate': {'values': [1e-2, 3e-3, 1e-3, 3e-4, 1e-4,]}, #TODO:3e-5, 1e-5]},
                     'hidden_features': {'values': [32, 64, 128, 256]},
                     'training_batch_size': {'values': [32, 64, 128, 256]},
                     'num_transforms': {'values': [4, 6, 8, 10]},
@@ -886,6 +891,7 @@ class SBIModel():
             scaler_y = scl.Scaler(func_scaler_y)
             print("statistic:", statistic)
             print(f"min and max before scaling: {np.min(self.y_train_unscaled[i]):3f}, {np.max(self.y_train_unscaled[i]):3f}")
+            print(f"without 0: min and max before scaling: {np.min(self.y_train_unscaled[i][self.y_train_unscaled[i] != 0]):3f}, {np.max(self.y_train_unscaled[i][self.y_train_unscaled[i] != 0]):3f}")
             
             scaler_y.fit(self.y_train_unscaled[i])
             self.scalers_y.append(scaler_y)

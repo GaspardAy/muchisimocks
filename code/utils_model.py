@@ -1,6 +1,7 @@
 """Cosmology/model-related helpers and parameter dictionaries."""
 
 import numpy as np
+from scipy.ndimage import convolve1d
 
 # Quijote: https://arxiv.org/pdf/1909.05273, Table 1, top row
 cosmo_dict_quijote = {
@@ -42,6 +43,7 @@ bias_dict_shame = {
 
 cosmo_param_names_ordered = ['omega_cold', 'sigma8_cold', 'hubble', 'omega_baryon', 'ns']
 biasparam_names_ordered = ['b1', 'b2', 'bs2', 'bl']
+biasparam_names_ordered_fog = ['b1', 'b2', 'bs2', 'bl', 'f_sat', 'lambda_fog']
 param_names_all_ordered = cosmo_param_names_ordered + biasparam_names_ordered
 noiseparam_names_ordered = ['An_homog', 'An_b1', 'An_b2', 'An_bs2', 'An_bl']
 # Second-order multiplicative noise model: linear homog term + two squared-noise terms
@@ -115,7 +117,7 @@ def param_dict_to_bacco_param_dict(param_dict, neutrino_mass=None):
     return param_dict_bacco
 
 
-def get_cosmo(param_dict, a_scale=1, sim_name='quijote'):
+def get_cosmo(param_dict, a_scale=1.0, sim_name='quijote'):
     import bacco
     param_names_bacco = ['omega_cdm', 'omega_baryon', 'hubble', 'ns', 'sigma8', 'tau', 'neutrino_mass', 'w0', 'wa']
     if sim_name == 'quijote':
@@ -125,12 +127,60 @@ def get_cosmo(param_dict, a_scale=1, sim_name='quijote'):
     neutrino_mass = param_dict['neutrino_mass'] if 'neutrino_mass' in param_dict else param_dict_bacco_fid['neutrino_mass']
     param_dict_bacco = param_dict_to_bacco_param_dict(param_dict, neutrino_mass=neutrino_mass)
     cosmopars = {pn: param_dict_bacco[pn] if pn in param_dict_bacco else param_dict_bacco_fid[pn] for pn in param_names_bacco}
-    cosmo = bacco.Cosmology(**cosmopars, verbose=False)
+    cosmo = bacco.Cosmology(**cosmopars)#, verbose=False)
     cosmo.set_expfactor(a_scale)
     return cosmo
 
+def apply_fog(delta_tr, f_sat, lambda_fog, dz):
+    """
+    Apply a Fingers-of-God convolution along the z-axis.
+
+    Parameters
+    ----------
+    delta_tr : ndarray, shape (Nx, Ny, Nz)
+        Input 3D density field.
+    f_sat : float
+        Satellite fraction, between 0 and 1.
+    lambda_fog : float
+        Inverse FoG length scale.
+    dz : float
+        Grid spacing along the z-axis.
+
+    Returns
+    -------
+    delta_fog : ndarray
+        Density field after FoG convolution.
+    """
+    s_max = 10.0 / lambda_fog  # Maximum extent of the kernel in units of dz
+    n_half = int(np.floor(s_max / dz))
+    sz = np.arange(-n_half, n_half + 1) * dz
+
+    # Exponential kernel (symmetric FoG profile)
+    kernel = np.exp(-lambda_fog * np.abs(sz))
+
+    # Normalize the kernel so its discrete sum is unity
+    kernel /= kernel.sum()
+
+    # Combine the central Dirac contribution and satellite contribution
+    kernel *= f_sat
+    kernel[n_half] += 1.0 - f_sat
+
+    # Convolve along z only
+    delta_fog = convolve1d(
+        delta_tr,
+        kernel,
+        axis=2,
+        mode="wrap"
+    )
+
+    return delta_fog
 
 def get_tracer_field(bias_fields_eul, bias_vector, n_grid_norm, noise_field=None, A_noise=None, noise_model='multiplicative'):
+    import bacco
+    fog_params = None  # Default FoG parameters
+    if len(bias_vector) == len(bias_fields_eul) + 1:
+        fog_params = bias_vector[-2:]
+        bias_vector = bias_vector[:-2]
     assert len(bias_vector) == bias_fields_eul.shape[0] - 1, "bias_vector must have length one less than number of bias fields"
 
     def _sum_bias_fields(fields, bias_vector):
@@ -166,6 +216,10 @@ def get_tracer_field(bias_fields_eul, bias_vector, n_grid_norm, noise_field=None
         else:
             raise ValueError(f"Noise type {noise_model} not recognized!")
         tracer_field_eul_norm += tracer_field_noise
+    if fog_params is not None:
+        print(f"Applying FoG with f_sat={fog_params[0]}, lambda_fog={fog_params[1]}")
+        f_sat, lambda_fog = fog_params
+        tracer_field_eul_norm = bacco.bias.apply_fog_to_field(tracer_field_eul_norm, 1/lambda_fog, 1000, model='exponential', f_sat=f_sat, los_axis=2)
     return tracer_field_eul_norm
 
 

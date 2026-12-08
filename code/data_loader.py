@@ -93,12 +93,19 @@ def load_data_ood(data_mode, statistics, tag_mock, tags_mask=None, kwargs=None):
 
 
 def load_data_shame(statistic, tag_mock):
-    dir_statistics = f'../data/data_shame/data{tag_mock}/{statistic}s'
-    fn_statistics = f'{dir_statistics}/{statistic}.npy'
+    stat_name = statistic
+    if statistic in ('pkl2', 'pkl4'):
+        stat_name = 'pk'
+    dir_statistics = f'../data/data_shame/data{tag_mock}/{stat_name}s'
+    fn_statistics = f'{dir_statistics}/{stat_name}.npy'
     if not os.path.exists(fn_statistics):
         raise ValueError(f"File {fn_statistics} does not exist!")
     if statistic == 'pk':
         k, stat, error, pk_obj = load_pk(fn_statistics)
+    elif statistic == 'pkl2':
+        k, stat, error, pk_obj = load_pkl2(fn_statistics)
+    elif statistic == 'pkl4':
+        k, stat, error, pk_obj = load_pkl4(fn_statistics)
     elif statistic == 'pgm':
         # Keep branch separate in case pk vs pgm file format diverges; pgm currently uses pk key.
         k, stat, error, pk_obj = load_pk(fn_statistics)
@@ -230,6 +237,10 @@ def mask_data(statistic, tag_mask, k, y, y_err):
 
     if statistic in ('pk', 'pklin'):
         mask = get_Pk_mask(tag_mask=tag_mask, k=k)
+    elif statistic == 'pkl2':
+        mask = get_Pkl2_mask(tag_mask=tag_mask, k=k)
+    elif statistic == 'pkl4':
+        mask = get_Pkl4_mask(tag_mask=tag_mask, k=k)
     elif statistic == 'pgm':
         mask = get_Pgm_mask(tag_mask=tag_mask, k=k)
     elif statistic == 'bispec':
@@ -246,11 +257,16 @@ def mask_data(statistic, tag_mask, k, y, y_err):
         k_masked = k[:,mask]
     else:
         raise ValueError(f"Unexpected k shape: {k.shape}")
-    
+    print(y.shape[-1], mask.shape, mask.shape[-1])
+    if y.shape[-1] != mask.shape[-1]:
+        mask_y = np.concatenate([mask, mask])
+    else:
+        mask_y=mask
+
     if y.ndim == 1:
-        return k_masked, y[mask], y_err[mask]
+        return k_masked, y[mask_y], y_err[mask]
     elif y.ndim == 2:
-        return k_masked, y[:,mask], y_err[:,mask]
+        return k_masked, y[:,mask_y], y_err[:,mask]
     else:
         raise ValueError(f"Unexpected y shape: {y.shape}")
 
@@ -301,6 +317,58 @@ def get_Pk_mask(tag_mask='', k=None):
     mask = _build_pk_mask(tag_mask, k_arr)
     os.makedirs(dir_masks, exist_ok=True)
     np.savetxt(fn_mask, mask.astype(int), fmt='%i')
+    return mask
+
+def get_Pkl2_mask(tag_mask='', k=None):
+    dir_masks = _default_masks_dir()
+    fn_mask = f'{dir_masks}/mask_pkl2{tag_mask}.txt'
+    if os.path.exists(fn_mask):
+        return np.loadtxt(fn_mask, dtype=bool)
+    else:
+        assert k is not None, "must pass either Pk or k, if mask doesn't yet exist!"
+        k_arr = np.asarray(k)
+        mask = np.ones(k_arr.shape[-1], dtype=bool)
+        # Apply kmax cutoff if specified
+        if 'kmaxpkl2' in tag_mask or 'kpkl2' in tag_mask:
+            match = re.search(r'(?:kmaxpkl2|kpkl2)([\d.]+)', tag_mask)
+            if match:
+                kmax = float(match.group(1))
+                if k_arr.ndim == 1:
+                    mask = mask & (k_arr < kmax)
+                elif k_arr.ndim == 2:
+                    mask = mask & np.all(k_arr < kmax, axis=0)
+                else:
+                    raise ValueError(f"Unexpected k shape for pkl2 masking: {k_arr.shape}")
+            else:
+                raise ValueError(f"Could not extract kmax value from tag_mask: {tag_mask}")
+
+        np.savetxt(fn_mask, mask.astype(int), fmt='%i')
+    return mask
+
+def get_Pkl4_mask(tag_mask='', k=None):
+    dir_masks = _default_masks_dir()
+    fn_mask = f'{dir_masks}/mask_pkl4{tag_mask}.txt'
+    if os.path.exists(fn_mask):
+        return np.loadtxt(fn_mask, dtype=bool)
+    else:
+        assert k is not None, "must pass either Pk or k, if mask doesn't yet exist!"
+        k_arr = np.asarray(k)
+        mask = np.ones(k_arr.shape[-1], dtype=bool)
+        # Apply kmax cutoff if specified
+        if 'kmaxpkl4' in tag_mask or 'kpkl4' in tag_mask:
+            match = re.search(r'(?:kmaxpkl4|kpkl4)([\d.]+)', tag_mask)
+            if match:
+                kmax = float(match.group(1))
+                if k_arr.ndim == 1:
+                    mask = mask & (k_arr < kmax)
+                elif k_arr.ndim == 2:
+                    mask = mask & np.all(k_arr < kmax, axis=0)
+                else:
+                    raise ValueError(f"Unexpected k shape for pkl4 masking: {k_arr.shape}")
+            else:
+                raise ValueError(f"Could not extract kmax value from tag_mask: {tag_mask}")
+
+        np.savetxt(fn_mask, mask.astype(int), fmt='%i')
     return mask
 
 
@@ -616,6 +684,8 @@ def get_param_names(tag_params=None, tag_biasparams=None, dir_params=None):
 
 
 def get_dir_statistics(statistic, tag_params, tag_biasparams, tag_noise=None):
+    if statistic=='pkl2' or statistic=='pkl4':
+        statistic = 'pk'
     tag_mocks = ''.join([t for t in [tag_params, tag_biasparams, tag_noise] if t is not None])
     dir_statistics = paths.statistics_dir(statistic, tag_mocks)
     return str(dir_statistics)
@@ -644,6 +714,8 @@ def load_data_muchisimocks(statistic, tag_params, tag_biasparams,
                                         tag_noise=tag_noise)
     print(f"dir_statistics: {dir_statistics}")
     stat_name = statistic
+    if statistic in ('pkl2', 'pkl4'):
+        stat_name = 'pk'
 
     # Load parameter dataframes early so we can decide whether PNN fallback is valid.
     params_df, param_dict_fixed = load_cosmo_params(tag_params)
@@ -693,7 +765,6 @@ def load_data_muchisimocks(statistic, tag_params, tag_biasparams,
     idxs_LH = _get_available_cosmologies(dir_statistics, stat_name)
     print(f"Found {len(idxs_LH)} diff cosmo {stat_name}s in {dir_statistics}")
     assert len(idxs_LH) > 0, f"No {stat_name}s found in {dir_statistics}!"
-
     if cosmo_indices is not None:
         want = set(int(i) for i in np.asarray(cosmo_indices).ravel())
         idxs_LH = [i for i in idxs_LH if int(i) in want]
@@ -702,7 +773,6 @@ def load_data_muchisimocks(statistic, tag_params, tag_biasparams,
         rng = np.random.default_rng(seed=42)
         idxs_LH = np.sort(rng.choice(idxs_LH, size=n_cosmo_max, replace=False))
         print(f"Subsampled to {len(idxs_LH)} cosmologies (n_cosmo_max={n_cosmo_max})")
-
     # Initialize output arrays
     stat_arr, error_arr, idxs_params = [], [], []
     k = None  # Will be set from first successful cosmology
@@ -711,7 +781,8 @@ def load_data_muchisimocks(statistic, tag_params, tag_biasparams,
 
     # Main processing loop - cleaner structure
     for idx_LH in idxs_LH:
-        #print(f"idx_LH={idx_LH}")
+        if idx_LH%100==0:
+            print(f"idx_LH={idx_LH}")
         cosmology_results = _process_single_cosmology(
             idx_LH, statistic, stat_name, mode_precomputed, dir_statistics,
             params_df, biasparams_df, biasparams_dict_fixed,
@@ -807,6 +878,18 @@ def _process_precomputed_cosmology(idx_LH, statistic, dir_statistics,
                 k = k_loaded
             if return_pk_objs:
                 objs.append(pk_obj)
+        if statistic == 'pkl2':
+            k_loaded, stat, error, pk_obj = load_pkl2(fn_stat)
+            if k is None:
+                k = k_loaded
+            if return_pk_objs:
+                objs.append(pk_obj)
+        if statistic == 'pkl4':
+            k_loaded, stat, error, pk_obj = load_pkl4(fn_stat)
+            if k is None:
+                k = k_loaded
+            if return_pk_objs:
+                objs.append(pk_obj)
         elif statistic == 'pgm':
             k_loaded, stat, error, pgm_obj = load_pgm(fn_stat)
             if k is None:
@@ -829,8 +912,21 @@ def _process_precomputed_cosmology(idx_LH, statistic, dir_statistics,
 
 def load_pk(fn_stat):
     pk_obj = np.load(fn_stat, allow_pickle=True).item()
-    k, stat, error = pk_obj['k'], pk_obj['pk'], pk_obj['pk_gaussian_error']
+    if pk_obj['pk_l2'][0]!=0. and False:
+        k, stat, error = pk_obj['k'], np.concatenate([pk_obj['pk'], pk_obj['pk_l2']]), pk_obj['pk_gaussian_error']
+    else:
+        k, stat, error = pk_obj['k'], pk_obj['pk'], pk_obj['pk_gaussian_error']
     return k, stat, error, pk_obj
+
+def load_pkl2(fn_stat):
+    pkl2_obj = np.load(fn_stat, allow_pickle=True).item()
+    k, stat, error = pkl2_obj['k'], pkl2_obj['pk_l2'], pkl2_obj['pk_gaussian_error']
+    return k, stat, error, pkl2_obj
+
+def load_pkl4(fn_stat):
+    pkl4_obj = np.load(fn_stat, allow_pickle=True).item()
+    k, stat, error = pkl4_obj['k'], pkl4_obj['pk_l4'], pkl4_obj['pk_gaussian_error']
+    return k, stat, error, pkl4_obj
 
 
 def load_bispec(fn_stat, n_grid=None):
@@ -868,6 +964,8 @@ def load_pgm(fn_stat):
             pgm_obj['pk'],
             pgm_obj['pk_gaussian_error'],
         )
+    if pgm_obj['pk_l2'][0] != 0.:
+        stat = np.concatenate([stat, pgm_obj['pk_l2']])
     return k, stat, error, pgm_obj
 
 
@@ -986,7 +1084,8 @@ def get_fns_statistic_precomputed(statistic, idx_mock, dir_statistics,
     Get filenames for precomputed statistics (pk, bispec).
     This is the cleaned-up version of the original get_fns_statistic logic.
     """
-    
+    if statistic in ('pkl2', 'pkl4'):
+        statistic = 'pk'
     fns_statistics = []
     
     # For precomputed data, files already exist with bias parameters applied

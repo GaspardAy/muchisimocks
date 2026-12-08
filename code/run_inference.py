@@ -555,7 +555,6 @@ def test_likefree_inference_ood(
         )
     
     print(statistics, tag_params, tag_biasparams)
-                
     # tag_data_train goes to mask, NOTE this could be structured more clearly...
     k, y, y_err = data_loader.load_data_ood(data_mode_test, statistics, tag_mock, tags_mask=tags_mask)
 

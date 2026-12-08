@@ -17,14 +17,15 @@ Generates YAML configuration files for inference.
 # ``sweep``); only hyperparameters come from the wandb sweep.
 BX_SWEEP = 32
 N_TRAIN_SWEEP = 10000
-SWEEP_NUM_RUNS = 30
+SWEEP_NUM_RUNS = 20
 # Fiducial bispec k-bin suffix in sweep / best_run tag strings (like BX_SWEEP for bx).
+TAG_MASK_PGM_SWEEP = "_kpgm0.25"
 TAG_MASK_BISPEC_SWEEP = "_kb0.25"
 
 
 def tags_mask_for_sweep(statistics):
     """Per-statistic masks for ``sweep_name`` / ``base_inf_sweep`` only: bispec → ``TAG_MASK_BISPEC_SWEEP``, else ``''``."""
-    return [TAG_MASK_BISPEC_SWEEP if s == "bispec" else "" for s in statistics]
+    return [TAG_MASK_BISPEC_SWEEP if s == "bispec" else TAG_MASK_PGM_SWEEP if s == "pgm" else "" for s in statistics]
 
 # Resolve config output directories relative to repo root.
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -36,7 +37,8 @@ NOISE_MODES = ("noiseless", "noisy", "noisym2")
 # noisym2: second-order multiplicative noise (m2p3), see generate_params biasnoisem2nest_*.
 NOISE_MODE_TRAIN_BIAS = {
     "noiseless": "_biasnest_p4_n320000",
-    "noisy": "_biasnoisenest_p9_n320000",
+    #"noisy": "_biasnoisenest_p9_n320000",
+    "noisy": "_biasfognoisenest_p11_n320000",
     "noisym2": "_biasnoisem2nest_p7_n320000",
 }
 
@@ -190,10 +192,10 @@ PARAM_SETS_TEST = {
         evaluate_mean=False,
         data_mode_test="shame",
         #tag_mock="_nbar0.00011",
-        #tag_mock="_nbar0.00022",
+        tag_mock="_nbar0.00022",
         #tag_mock="_nbar0.00022_phase0",
         #tag_mock="_nbar0.00022_phasepi",
-        tag_mock="_nbar0.00054",
+        #tag_mock="_nbar0.00054",
         idxs_obs=None,
     ),
 }
@@ -711,33 +713,33 @@ def main():
     # Training: run_mode 'single' | 'sweep' | 'best'; tag_sweep required for sweep/best (e.g. '-rand10').
     # Note: run_mode is only for training; testing is always 'load', and if tag_sweep is passed will use best
     
-    mode = "test"
-    #mode = "train"
+    #mode = "test"
+    mode = "train"
     #run_mode = "single"
     #tag_sweep = None
-    #run_mode = "sweep"
-    run_mode = "best"
-    tag_sweep = "-rand30"
+    run_mode = "sweep"
+    #run_mode = "best"
+    tag_sweep = "-zspacefogrand20"
     nth_best_run = None
     #nth_best_run = 4  # index in best_runs.txt; loop range(5) for top-5 configs
 
     stat_arr = [
-        #["pk"],
+        ["pk","pkl2","bispec"],
         #["pk", "pgm"],
         #["pk", "bispec"],
         # ["pk", "bispec", "pgm"],
-        ["pk", "bispec", "pgm"],
+        #["pk", "bispec", "pgm"],
     ]
-    # tags_mask_arr = [
+    tags_mask_arr = [
     #     # [""],
     #     # ["", "_kpgm0.25"],    
-    #     # ["", "_kb0.25"],
+    #     ["", "_kb0.25"],
     #     #["", "_kb0.25", ""],
     #     ["", "_kb0.25", "_kpgm0.25"],
-    # ]
+    ]
     #tags_mask_arr = [["", "_kpgm0.25"]]
     #tags_mask_arr = [["", ""]]
-    #tags_mask_arr = [[""]]
+    tags_mask_arr = [["","","_kb0.25"]]
     #tag_mask_bispec_arr = ["_kb0.1", "_kb0.15", "_kb0.2", "_kb0.25", "_kb0.3", "_kb0.35", ""]
     #tags_mask_arr = [["", tag_mask_bispec] for tag_mask_bispec in tag_mask_bispec_arr]
     #tag_mask_pgm_arr = ["_kpgm0.1", "_kpgm0.15", "_kpgm0.2", "_kpgm0.25", "_kpgm0.3", "_kpgm0.35", ""]
@@ -745,9 +747,9 @@ def main():
     #tag_mask_bispec_arr = ["_kb0.2", "_kb0.25", "_kb0.3", "_kb0.35", ""]
     #tag_mask_pgm_arr = ["_kpgm0.2", "_kpgm0.25", "_kpgm0.3", "_kpgm0.35", ""]
     #tags_mask_arr = [["", tag_mask_bispec, tag_mask_pgm] for tag_mask_bispec in tag_mask_bispec_arr for tag_mask_pgm in tag_mask_pgm_arr]
-    tag_mask_bispec_arr = ["_kb0.1", "_kb0.15", "_kb0.2", "_kb0.25", "_kb0.3", "_kb0.35", ""]
-    tag_mask_pgm_arr = ["_kpgm0.1", "_kpgm0.15", "_kpgm0.2", "_kpgm0.25", "_kpgm0.3", "_kpgm0.35", ""]
-    tags_mask_arr = [["", tag_mask_bispec, tag_mask_pgm] for tag_mask_bispec in tag_mask_bispec_arr for tag_mask_pgm in tag_mask_pgm_arr]
+    #tag_mask_bispec_arr = ["_kb0.1", "_kb0.15", "_kb0.2", "_kb0.25", "_kb0.3", "_kb0.35", ""]
+    #tag_mask_pgm_arr = ["_kpgm0.1", "_kpgm0.15", "_kpgm0.2", "_kpgm0.25", "_kpgm0.3", "_kpgm0.35", ""]
+    #tags_mask_arr = [["", tag_mask_bispec, tag_mask_pgm] for tag_mask_bispec in tag_mask_bispec_arr for tag_mask_pgm in tag_mask_pgm_arr]
     
 
     n_train_arr = [10000]

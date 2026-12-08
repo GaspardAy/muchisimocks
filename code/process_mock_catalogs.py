@@ -11,7 +11,7 @@ from pathlib import Path
 import pyfftw
 
 import bacco
-import bacco.probabilistic_bias as pb
+import bacco.bias.probabilistic as pb
 
 import sys
 # sys.path.append('/dipc/kstoreyf/muchisimocks/code')  # Check that it works without this (e.g. PYTHONPATH or install)
@@ -48,8 +48,8 @@ def run_tracer():
     Main function to process SHAMe catalog and compare with muchisimocks data.
     """
     # Configuration
-    tag_mock = '_nbar0.00011'  
-    #tag_mock = '_nbar0.00022'  
+    #tag_mock = '_nbar0.00011'  
+    tag_mock = '_nbar0.00022'  
     #tag_mock = '_nbar0.00054'  
     #tag_mock = '_An1_deconvolve'
     #tag_mock = '_An1_orig'
@@ -63,18 +63,18 @@ def run_tracer():
         fn_catpi = f'{dir_cat}/kate_sham_catalogue_a1.0_par_b_Planck_N3072_L1024_3.14.h5'
     elif tag_mock.startswith('_nbar'):
         nbar = tag_mock.split('nbar')[-1]
-        dir_cat = '../data/shame_catalogues_to_share/kate' #hyperion
-        #dir_cat = '/cosmos_storage/data_sharing/shame_catalogues_to_share/kate' #atlas
+        #dir_cat = '../data/shame_catalogues_to_share/kate' #hyperion
+        dir_cat = '/cosmos_storage/data_sharing/shame_catalogues_to_share/kate' #atlas
         fn_cat0 = f'{dir_cat}/kate_sham_catalogue_a1.0_par_b_Planck_N3072_L1024_0.00_{nbar}.h5'
         fn_catpi = f'{dir_cat}/kate_sham_catalogue_a1.0_par_b_Planck_N3072_L1024_3.14_{nbar}.h5'
     else:
         raise ValueError(f"tag_mock {tag_mock} not recognized!")
     
     data_mode = 'shame'
-    statistics = ['pk', 'pgm', 'bispec']
+    #statistics = ['pk', 'pgm', 'bispec']
     #statistics = ['pgm']
-    #statistics = ['pk']
-    overwrite = False
+    statistics = ['bispec']
+    overwrite = True  # Whether to overwrite existing computed statistics
     
     save_indiv_phases = True  # Whether to save individual phase statistics
     
@@ -87,11 +87,11 @@ def run_tracer():
     
     # Process catalog to tracer_field field
     fn_cat0_mesh = f'../data/data_{data_mode}/data{tag_mock}/tracer_field_phase0.npy'
-    tracer_field_0, n_grid_mock_0 = process_catalog_to_mesh(
+    tracer_field_0, tracer_field_0_zspace, n_grid_mock_0 = process_catalog_to_mesh(
         fn_cat0, box_size_mock, fn_cat_mesh=fn_cat0_mesh, overwrite=overwrite
     )
     fn_catpi_mesh = f'../data/data_{data_mode}/data{tag_mock}/tracer_field_phasepi.npy'
-    tracer_field_pi, n_grid_mock_pi = process_catalog_to_mesh(
+    tracer_field_pi, tracer_field_pi_zspace, n_grid_mock_pi = process_catalog_to_mesh(
         fn_catpi, box_size_mock, fn_cat_mesh=fn_catpi_mesh, overwrite=overwrite
     )
     
@@ -112,15 +112,25 @@ def run_tracer():
             print("\n=== Computing Power Spectrum ===")
             pk_0 = compute_pk(tracer_field_0, box_size_mock, cosmo=cosmo)
             pk_pi = compute_pk(tracer_field_pi, box_size_mock, cosmo=cosmo)
+            pk_0_zspace = compute_pk(tracer_field_0_zspace, box_size_mock, cosmo=cosmo)
+            pk_pi_zspace = compute_pk(tracer_field_pi_zspace, box_size_mock, cosmo=cosmo)
             if save_indiv_phases:
                 fn_stat_0 = f'{dir_statistics_phase0}/{statistic}.npy'
                 fn_stat_pi = f'{dir_statistics_phasepi}/{statistic}.npy'
+                fn_stat_0_zspace = f'{dir_statistics_phase0}/{statistic}_zspace.npy'
+                fn_stat_pi_zspace = f'{dir_statistics_phasepi}/{statistic}_zspace.npy'
                 Path.absolute(Path(fn_stat_0).parent).mkdir(parents=True, exist_ok=True)
                 np.save(fn_stat_0, pk_0)
                 print(f"Power spectrum for phase 0 saved to {fn_stat_0}")
                 Path.absolute(Path(fn_stat_pi).parent).mkdir(parents=True, exist_ok=True)
                 np.save(fn_stat_pi, pk_pi)
                 print(f"Power spectrum for phase pi saved to {fn_stat_pi}")
+                Path.absolute(Path(fn_stat_0_zspace).parent).mkdir(parents=True, exist_ok=True)
+                np.save(fn_stat_0_zspace, pk_0_zspace)
+                print(f"Power spectrum for phase 0 in redshift space saved to {fn_stat_0_zspace}")
+                Path.absolute(Path(fn_stat_pi_zspace).parent).mkdir(parents=True, exist_ok=True)
+                np.save(fn_stat_pi_zspace, pk_pi_zspace)
+                print(f"Power spectrum for phase pi in redshift space saved to {fn_stat_pi_zspace}")
             pk_mean = {} #for now ignoring any other entries in the dict, haven't been using
             pk_mean['k'] = pk_0['k'] 
             pk_mean['pk'] = 0.5 * (pk_0['pk'] + pk_pi['pk'])
@@ -128,6 +138,17 @@ def run_tracer():
             Path.absolute(Path(fn_stat).parent).mkdir(parents=True, exist_ok=True)
             np.save(fn_stat, pk_mean)
             print(f"Power spectrum saved to {fn_stat}")
+            pk_mean_zspace = {} #for now ignoring any other entries in the dict, haven't been using
+            pk_mean_zspace['k'] = pk_0_zspace['k']
+            pk_mean_zspace['pk'] = 0.5 * (pk_0_zspace['pk'] + pk_pi_zspace['pk'])
+            pk_mean_zspace['pk_l1'] = 0.5 * (pk_0_zspace['pk_l1'] + pk_pi_zspace['pk_l1'])
+            pk_mean_zspace['pk_l2'] = 0.5 * (pk_0_zspace['pk_l2'] + pk_pi_zspace['pk_l2'])
+            pk_mean_zspace['pk_l4'] = 0.5 * (pk_0_zspace['pk_l4'] + pk_pi_zspace['pk_l4'])
+            pk_mean_zspace['pk_gaussian_error'] = 0.5 * (pk_0_zspace['pk_gaussian_error'] + pk_pi_zspace['pk_gaussian_error']) #??
+            fn_stat_zspace = f'{dir_statistics}/{statistic}_zspace.npy'
+            Path.absolute(Path(fn_stat_zspace).parent).mkdir(parents=True, exist_ok=True)
+            np.save(fn_stat_zspace, pk_mean_zspace)
+            print(f"Power spectrum in redshift space saved to {fn_stat_zspace}")
         
         elif statistic=='bispec':
             print("\n=== Computing Bispectrum ===")
@@ -135,6 +156,10 @@ def run_tracer():
                 tracer_field_0, box_size_mock, n_grid_mock_0)
             bspec_pi, bk_corr_pi = compute_bispectrum(
                tracer_field_pi, box_size_mock, n_grid_mock_pi)
+            bspec_0_zspace, bk_corr_0_zspace = compute_bispectrum(
+                tracer_field_0_zspace, box_size_mock, n_grid_mock_0)
+            bspec_pi_zspace, bk_corr_pi_zspace = compute_bispectrum(
+                tracer_field_pi_zspace, box_size_mock, n_grid_mock_pi)
             if save_indiv_phases:
                 fn_stat_0 = f'{dir_statistics_phase0}/{statistic}.npy'
                 fn_stat_pi = f'{dir_statistics_phasepi}/{statistic}.npy'
@@ -144,12 +169,24 @@ def run_tracer():
                 Path.absolute(Path(fn_stat_pi).parent).mkdir(parents=True, exist_ok=True)
                 cs.save_bispectrum(fn_stat_pi, bspec_pi, bk_corr_pi, n_grid=n_grid_mock_pi)
                 print(f"Bispectrum for phase pi saved to {fn_stat_pi}")
-            
+                fn_stat_0_zspace = f'{dir_statistics_phase0}/{statistic}_zspace.npy'
+                fn_stat_pi_zspace = f'{dir_statistics_phasepi}/{statistic}_zspace.npy'
+                Path.absolute(Path(fn_stat_0_zspace).parent).mkdir(parents=True, exist_ok=True)
+                cs.save_bispectrum(fn_stat_0_zspace, bspec_0_zspace, bk_corr_0_zspace, n_grid=n_grid_mock_0)
+                print(f"Bispectrum for phase 0 in redshift space saved to {fn_stat_0_zspace}")
+                Path.absolute(Path(fn_stat_pi_zspace).parent).mkdir(parents=True, exist_ok=True)
+                cs.save_bispectrum(fn_stat_pi_zspace, bspec_pi_zspace, bk_corr_pi_zspace, n_grid=n_grid_mock_pi)
+                print(f"Bispectrum for phase pi in redshift space saved to {fn_stat_pi_zspace}")
             bspec_mean = bspec_0  # Both should have same k-bins
             bk_corr_mean = {} #for now ignoring any other entries in the dict, haven't been using
             bk_corr_mean['b0'] = 0.5 * (bk_corr_0['b0'] + bk_corr_pi['b0'])
             cs.save_bispectrum(fn_stat, bspec_mean, bk_corr_mean, n_grid=n_grid_mock_0)
             print(f"Bispectrum saved to {fn_stat}")
+            bspec_mean_zspace = bspec_0_zspace  # Both should have same k-bins
+            bk_corr_mean_zspace = {} #for now ignoring any other entries in the dict, haven't been using
+            bk_corr_mean_zspace['b0'] = 0.5 * (bk_corr_0_zspace['b0'] + bk_corr_pi_zspace['b0'])
+            cs.save_bispectrum(fn_stat.replace('.npy', '_zspace.npy'), bspec_mean_zspace, bk_corr_mean_zspace, n_grid=n_grid_mock_0)
+            print(f"Bispectrum in redshift space saved to {fn_stat.replace('.npy', '_zspace.npy')}")
 
         elif statistic=='pgm':
             print("\n=== Computing P_gm ===")
@@ -223,9 +260,14 @@ def process_catalog_to_mesh(fn_cat, box_size_mock, fn_cat_mesh=None,
     with h5py.File(fn_cat, 'r') as cat:
         positions = cat['gal_pos'][:]
         n_galaxies = len(positions)
+        velocities = cat['gal_vel'][:]
         
     print(f"Loaded catalog with {n_galaxies} galaxies")
     print(f"Box size appears to be: {positions.max(axis=0)} Mpc/h")
+    
+    cosmo = utils_model.get_cosmo(utils_model.cosmo_dict_shame)
+
+    print(f"Using cosmology: {cosmo}")
     
     # Calculate grid sizes
     n_grid_orig_mock = round_to_nearest_even(box_size_mock / (box_size_muchisimocks/n_grid_orig))
@@ -246,25 +288,43 @@ def process_catalog_to_mesh(fn_cat, box_size_mock, fn_cat_mesh=None,
         cosmology=cosmo
     )
     print(f"High-res mesh shape: {cat_mesh_ngorig.shape}")
+
+    cat_mesh_ngorig_zspace = bacco.statistics.compute_mesh(
+        ngrid=n_grid_orig_mock, 
+        box=box_size_mock, 
+        pos=positions, 
+        vel=velocities, 
+        mass=None,
+        interlacing=False, 
+        deposit_method='cic',
+        zspace=True, 
+        cosmology=cosmo
+    )
     
     # Remove high-k modes to downsample
-    cat_field_kcut = ucos.remove_highk_modes(cat_mesh_ngorig[0], box_size_mock=box_size_mock, n_grid_target=n_grid_mock)
-    
+    cat_field_kcut = utils_model.remove_highk_modes(cat_mesh_ngorig[0], box_size_mock=box_size_mock, n_grid_target=n_grid_mock)
+    cat_field_kcut_zspace = utils_model.remove_highk_modes(cat_mesh_ngorig_zspace[0], box_size_mock=box_size_mock, n_grid_target=n_grid_mock)
     # tested in data_creation_pipeline that doing kcut then deconvolve is basically equivalent to deconvolve then kcut,
     # and much faster
     cat_field_kcut_deconvolved = pb.convolve_linear_interpolation_kernel(cat_field_kcut, 
                                                                         npix=n_grid_orig_mock, mode="deconvolve")
-    
+    cat_field_kcut_deconvolved_zspace = pb.convolve_linear_interpolation_kernel(cat_field_kcut_zspace,
+                                                                        npix=n_grid_orig_mock, mode="deconvolve")
     # Convert to tracer_field
     cat_overdensity = (cat_field_kcut_deconvolved - np.mean(cat_field_kcut_deconvolved))/np.mean(cat_field_kcut_deconvolved)
     cat_overdensity /= n_grid_mock**3 
     
+    cat_overdensity_zspace = (cat_field_kcut_deconvolved_zspace - np.mean(cat_field_kcut_deconvolved_zspace))/np.mean(cat_field_kcut_deconvolved_zspace)
+    cat_overdensity_zspace /= n_grid_mock**3 
+
     if fn_cat_mesh is not None:
         Path.absolute(Path(fn_cat_mesh).parent).mkdir(parents=True, exist_ok=True)
         print(f"Saving mesh to {fn_cat_mesh}")
         np.save(fn_cat_mesh, cat_overdensity)
+        print(f"Saving redshift-space mesh to {fn_cat_mesh.replace('.npy', '_zspace.npy')}")
+        np.save(fn_cat_mesh.replace('.npy', '_zspace.npy'), cat_overdensity_zspace)
 
-    return cat_overdensity, n_grid_mock
+    return cat_overdensity, cat_overdensity_zspace, n_grid_mock
 
 
 def process_sim_to_mesh(dir_sim, box_size_mock, fn_dens_mesh=None, 
@@ -306,7 +366,7 @@ def process_sim_to_mesh(dir_sim, box_size_mock, fn_dens_mesh=None,
                                     )
     
     # Remove high-k modes to downsample
-    dens_field_kcut = ucos.remove_highk_modes(dens_field_ngorig[0], box_size_mock=box_size_mock, n_grid_target=n_grid_mock)
+    dens_field_kcut = utils_model.remove_highk_modes(dens_field_ngorig[0], box_size_mock=box_size_mock, n_grid_target=n_grid_mock)
     
     # tested in data_creation_pipeline that doing kcut then deconvolve is basically equivalent to deconvolve then kcut,
     # and much faster

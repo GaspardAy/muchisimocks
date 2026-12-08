@@ -8,7 +8,8 @@ import pyfftw
 import time
 
 import bacco
-import bacco.probabilistic_bias as pb
+#import bacco.probabilistic_bias as pb
+import bacco.bias.probabilistic as pb
 
 import paths
 import utils_model
@@ -30,7 +31,7 @@ def main():
     argparser = argparse.ArgumentParser()
     argparser.add_argument('idx_mock_start', type=int)
     argparser.add_argument('idx_mock_end', type=int, nargs='?', default=None)  
-    argparser.add_argument('--modecosmo', action='store', choices=['lh', 'fixed', 'fisher'], default='lh')
+    argparser.add_argument('--modecosmo', action='store', choices=['lh', 'fixed', 'fisher', 'shame_seed'], default='lh')
     argparser.add_argument('--tag_params', action='store')
 
     args = argparser.parse_args()
@@ -79,7 +80,11 @@ def run_creation(idx_mock, modecosmo='lh', tag_params=None):
         tag_mocks = tag_params
         seed = 0
         subdir_prefix='mock'
-
+    elif modecosmo == 'shame_seed':
+        assert tag_params is not None, "for modecosmo=shame_seed, must provide tag_params"
+        tag_mocks = tag_params
+        seed = -406168
+        subdir_prefix='mock'
     # uses 12 GB, indep of number of threads
     # 1 job: ~200s = ~3 min each for pos / vel
     # 2 jobs: ~400s = ~7 min each for pos / vel
@@ -108,7 +113,7 @@ def run_creation(idx_mock, modecosmo='lh', tag_params=None):
     param_dict_fixed = pd.read_csv(fn_params_fixed).loc[0].to_dict()
     print(f"Loaded in params from {fn_params_fixed}")
         
-    if modecosmo == 'fixed':
+    if modecosmo == 'fixed' or modecosmo == 'shame_seed':
         param_dict = param_dict_fixed
     else:
         if not os.path.exists(fn_params):
@@ -143,22 +148,23 @@ def run_single(param_dict, seed, idx_mock, dir_mocks,
         print("if run_zspace, must also have run_m2m_vel=True, setting it now")
         run_m2m_vel = True
         
-    save_intermeds = False
-    save_hr_field = False
+    save_intermeds = True #False
+    save_hr_field = True #False
     save_vel_field = True
     
     overwrite_m2m_disp = False
     overwrite_m2m_vel = False
     overwrite_bfields = False
     
-    bacco.configuration.update({'pk':{'boltzmann_solver': 'CLASS'}})
-    bacco.configuration.update({'pknbody' : {'ngrid'  :  n_grid}})
-    bacco.configuration.update({'scaling' : {'disp_ngrid' : n_grid}})
+    #bacco.configuration.update({'pk':{'boltzmann_solver': 'CLASS'}})
+    bacco.configuration.update({'physics':{'boltzmann_solver': 'CLASS'}})
+    #bacco.configuration.update({'pknbody' : {'ngrid'  :  n_grid}})
+    #bacco.configuration.update({'scaling' : {'disp_ngrid' : n_grid}})
     bacco.configuration.update({'number_of_threads': n_threads_bacco})
     
     #previously was '.'; only works if running script from m2m dir
     #dir_m2m = '/dipc/kstoreyf/external/map2map_emu'
-    dir_m2m = '/home/kstoreyf/external/map2map_emu'
+    dir_m2m = '/dipc/aymerichg/map2map_emu'
         
     # these are the paths for the final data products, if exist 
     # and not overwrite, exit now! if want high res / not kcut, need to modify
@@ -227,7 +233,10 @@ def run_single(param_dict, seed, idx_mock, dir_mocks,
         print(f"time to create lpt sim: {timenow-timeprev:.2f} s ({(timenow-timeprev)/60:.2f} min)", flush=True)
 
         print("Saving sims and params", flush=True)
+        
+        #Added this transpose to get the disp field in the right shape for m2m (3, n_grid, n_grid, n_grid)
 
+        disp_field = disp_field.transpose(3, 0, 1, 2)
         np.save(fn_ZA_disp, disp_field, allow_pickle=True)
         norm=n_grid**3.
         np.save(fn_lin, sim.linear_field[0]*norm, allow_pickle=True)
@@ -252,6 +261,7 @@ def run_single(param_dict, seed, idx_mock, dir_mocks,
                 '--crop 128 --crop-step 128 --pad 48 '
                 f'--model d2d.StyledVNet --batches 1 --loader-workers {n_workers_m2m} '
                 f'--load-state "{dir_m2m}/map2map/weights/d2d_weights.pt" '
+                #f'--load-state "{dir_m2m}/map2map/model_parameters/d2d_params.pt" '
                 f'--callback-at "{dir_m2m}" ' 
                 f'--test-style-pattern "{dir_LH}/cosmo_pars_m2m.txt"')
         # hacked m2m to get this to work - takes output name from --test-tgt-patterns,
@@ -316,6 +326,8 @@ def run_single(param_dict, seed, idx_mock, dir_mocks,
         grid = bacco.visualization.uniform_grid(npix=n_grid, L=box_size, ndim=3, bounds=False)
 
         print("Adding predicted displacements", flush=True)
+        pred_disp=pred_disp.transpose(1, 2, 3, 0) # to get shape (n_grid, n_grid, n_grid, 3)
+        print("pred_disp shape:", pred_disp.shape, flush=True)
         pred_pos = bacco.scaler.add_displacement(None,
                                         pred_disp,
                                         box=box_size,
@@ -326,7 +338,7 @@ def run_single(param_dict, seed, idx_mock, dir_mocks,
         timeprev = timenow
         timenow = time.time()
         print(f"TIME for adding displacements: {timenow-timeprev:.2f} s ({(timenow-timeprev)/60:.2f} min)", flush=True)
-
+        print("pred_pos shape:", pred_pos.shape, flush=True)
         print("Generating bias fields from particle positions", flush=True)
         
         # Choose 0.75 as damping scale to match emulator
@@ -339,7 +351,10 @@ def run_single(param_dict, seed, idx_mock, dir_mocks,
         ## Include RSD
         if run_zspace:
             velocities = fv2bro(np.load(fn_vel)).copy(order='C')
-            pred_pos_zspace = bacco.statistics.compute_zsd(pred_pos, velocities, 
+            #pred_pos_zspace = bacco.statistics.compute_zsd(pred_pos, velocities, 
+            #                                                cosmo, box_size, zspace_axis=2)
+            print(pred_pos.shape, velocities.shape)
+            pred_pos_zspace = bacco.statistics.apply_rsd_to_positions(pred_pos, velocities, 
                                                             cosmo, box_size, zspace_axis=2)
             predicted_positions_to_bias_fields(n_grid, n_grid_target, box_size, sim, 
                                             pred_pos_zspace, damping_scale,

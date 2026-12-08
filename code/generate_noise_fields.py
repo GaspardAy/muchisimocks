@@ -16,8 +16,8 @@ def main():
     #tag_params = '_coverage_p5_n1000'
     #tag_params = '_quijote_p0_n1000'
     tag_params = '_shame_p0_n1000'
-    #tag_noise = f'_noise_unit{tag_params}'
-    tag_noise = f'_noise{tag_params}'
+    tag_noise = f'_noise_unit{tag_params}'
+    #tag_noise = f'_noise{tag_params}'
 
     n_fields = tag_params.split('_n')[-1]
     print("n_fields =", n_fields)
@@ -27,6 +27,7 @@ def main():
         '_quijote_p0_n1000': 10000,
         '_test_p5_n1000': 20000,
         '_shame_p0_n1000': 30000,
+        '_coverage_p5_n1000': 40000
     }
     seed_base = seed_base_dict[tag_params]
     
@@ -43,8 +44,8 @@ def main():
     dir_noise = paths.noise_fields_dir(tag_noise)
     Path(dir_noise).mkdir(parents=True, exist_ok=True)
     
-    make_noise_fields(n_fields, dir_noise, seed_base, overwrite=overwrite)
-    #make_noise_fields_unit(n_fields, dir_noise, seed_base, overwrite=overwrite)
+    #make_noise_fields(n_fields, dir_noise, seed_base, overwrite=overwrite)
+    make_noise_fields_unit(n_fields, dir_noise, seed_base, overwrite=overwrite)
 
 
 def make_noise_fields(n_fields, dir_noise, seed_base, overwrite=False):

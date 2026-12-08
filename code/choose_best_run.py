@@ -584,7 +584,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--data-mode", default="muchisimocks")
     p.add_argument("--tag-params-train", default="_p5_n10000")
     p.add_argument("--tag-params-cov", default="_coverage_p5_n1000")
-    p.add_argument("--tag-sweep", default="-rand30")
+    p.add_argument("--tag-sweep", default="-zspacel2rand20")
     p.add_argument(
         "--reparameterize",
         action=argparse.BooleanOptionalAction,

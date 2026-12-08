@@ -9,7 +9,9 @@ import numpy as np
 
 import paths
 
-statistics_scaler_funcs = {'pk': 'log_minmax', 'bispec': 'minmax', 'pgm': 'log_minmax_const'}
+#To handle 2D PS where the quadrupole has negative values.
+statistics_scaler_funcs = {'pk': 'log_minmax', 'pkl2': 'log_minmax_const','pkl4': 'log_minmax_const' , 'bispec': 'minmax', 'pgm': 'log_minmax_const'}
+#statistics_scaler_funcs = {'pk': 'log_minmax', 'bispec': 'minmax', 'pgm': 'log_minmax_const'}
 
 # --- sigma8 reparameterization (single source of truth; used by inference, bounds, plotting) ---
 

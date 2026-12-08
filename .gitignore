@@ -7,17 +7,19 @@ code/slurm-*.out
 code/*.out
 old/
 artifacts/
-submit_scripts/
+submit_scripts/logs
 
 *nohup*
+
+*lib*/
+my_nb/figs/
+code/*out.npy
 
 plots/
 figures/
 configs/
 
 data/
-data/emuPks/
-data/cosmolib/
 
 results/
 

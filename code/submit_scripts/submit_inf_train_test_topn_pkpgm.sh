@@ -235,7 +235,7 @@ echo "config_test_file=${fn_ood}"
 source /scicomp/builds/Rocky/8.7/Common/software/Anaconda3/2023.03-1/etc/profile.d/conda.sh
 conda activate benv
 
-python run_inference.py --config-test="${fn_ood}" --batch-timeout-seconds=1800
+python run_inference.py --config-test="${fn_ood}"  
 EOF
 )
         echo "[nbest${n}] ood test job ${ood_jid}"
